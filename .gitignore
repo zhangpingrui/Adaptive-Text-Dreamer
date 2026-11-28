@@ -1,0 +1,15 @@
+__pycache__/
+*.py[cod]
+.venv/
+.cache/
+.env
+/datasets/
+/Matterport3DSimulator/
+/outputs/
+*.pth
+*.pt
+*.ckpt
+*.bin
+*.safetensors
+/checkpoints/stage1/*.tmp
+*.log
