@@ -14,16 +14,8 @@ ERROR_MARGIN = 3.0
 
 
 class EnvBatch(object):
-    ''' A simple wrapper for a batch of MatterSim environments,
-        using discretized viewpoints and pretrained features '''
 
-    def __init__(self, connectivity_dir, scan_data_dir=None, feat_db=None, batch_size=100):
-        """
-        1. Load pretrained image feature
-        2. Init the Simulator.
-        :param feat_db: The name of file stored the feature.
-        :param batch_size:  Used to create the simulator list.
-        """
+    def __init__(self, connectivity_dir, feat_db, batch_size):
         self.feat_db = feat_db
         self.image_w = 640
         self.image_h = 480
@@ -32,31 +24,20 @@ class EnvBatch(object):
         self.sims = []
         for i in range(batch_size):
             sim = MatterSim.Simulator()
-            if scan_data_dir:
-                sim.setDatasetPath(scan_data_dir)
             sim.setNavGraphPath(connectivity_dir)
             sim.setRenderingEnabled(False)
-            sim.setDiscretizedViewingAngles(True)   # Set increment/decrement to 30 degree. (otherwise by radians)
+            sim.setDiscretizedViewingAngles(True)
             sim.setCameraResolution(self.image_w, self.image_h)
             sim.setCameraVFOV(math.radians(self.vfov))
             sim.setBatchSize(1)
             sim.initialize()
             self.sims.append(sim)
 
-    def _make_id(self, scanId, viewpointId):
-        return scanId + '_' + viewpointId
-
     def newEpisodes(self, scanIds, viewpointIds, headings):
         for i, (scanId, viewpointId, heading) in enumerate(zip(scanIds, viewpointIds, headings)):
             self.sims[i].newEpisode([scanId], [viewpointId], [heading], [0])
 
     def getStates(self):
-        """
-        Get list of states augmented with precomputed image features. rgb field will be empty.
-        Agent's current view [0-35] (set only when viewing angles are discretized)
-            [0-11] looking down, [12-23] looking at horizon, [24-35] looking up
-        :return: [ ((36, 2048), sim_state) ] * batch_size
-        """
         feature_states = []
         for i, sim in enumerate(self.sims):
             state = sim.getState()[0]
@@ -65,37 +46,27 @@ class EnvBatch(object):
             feature_states.append((feature, state))
         return feature_states
 
-    def makeActions(self, actions):
-        ''' Take an action using the full state dependent action interface (with batched input).
-            Every action element should be an (index, heading, elevation) tuple. '''
-        for i, (index, heading, elevation) in enumerate(actions):
-            self.sims[i].makeAction([index], [heading], [elevation])
-
 
 class NavigationData:
     def __init__(self, connectivity_dir, candidate_file):
         self.connectivity_dir = connectivity_dir
         with candidate_file.open() as file:
             self.candidates = json.load(file)
-        self.shortest_paths = {}
         self.shortest_distances = {}
 
     def load_scans(self, scans):
         missing = set(scans).difference(self.shortest_distances)
         for scan, graph in load_nav_graphs(self.connectivity_dir, sorted(missing)).items():
-            self.shortest_paths[scan] = dict(nx.all_pairs_dijkstra_path(graph))
             self.shortest_distances[scan] = dict(nx.all_pairs_dijkstra_path_length(graph))
 
 
 class R2RNavBatch:
-    """Discrete navigation with precomputed candidate features."""
 
     def __init__(
-        self, view_db, instr_data, navigation, batch_size=2, angle_feat_size=4,
+        self, view_db, instr_data, navigation, batch_size=2,
         seed=0, name=None, sel_data_idxs=None, obj2vps=None,
     ):
         self.batch_size = batch_size
-        self.angle_feat_size = angle_feat_size
         self.name = name
         self.obj2vps = obj2vps
         self.gt_trajs = {
@@ -112,7 +83,6 @@ class R2RNavBatch:
         self.rng.shuffle(self.data)
         self.ix = 0
         navigation.load_scans(item["scan"] for item in instr_data)
-        self.shortest_paths = navigation.shortest_paths
         self.shortest_distances = navigation.shortest_distances
         self.candidates_dict = navigation.candidates
         self.env = EnvBatch(str(navigation.connectivity_dir), feat_db=view_db, batch_size=batch_size)
@@ -136,15 +106,6 @@ class R2RNavBatch:
         self.ix = 0
 
     def make_candidate(self, feature, scanId, viewpointId, viewId):
-        '''
-        Make candidate list for the current state.
-        The candidate list is formed from the pre-computed candidate dictionary:
-        {
-            'long_id': {
-                'viewpointId': [pointId, featureId, distance, heading, elevation, position],
-                ...
-        }
-        '''
 
         base_heading = (viewId % 12) * math.radians(30)
         base_elevation = (viewId // 12 - 1) * math.radians(30)
@@ -174,7 +135,7 @@ class R2RNavBatch:
         for i, (feature, state) in enumerate(self.env.getStates()):
             item = self.batch[i]
 
-            # Full features
+
             candidate = self.make_candidate(feature, state.scanId, state.location.viewpointId, state.viewIndex)
 
             ob = {
@@ -195,7 +156,6 @@ class R2RNavBatch:
         return obs
 
     def reset(self):
-        ''' Load a new minibatch / episodes. '''
         self._next_minibatch()
 
         scanIds = [item['scan'] for item in self.batch]
@@ -203,23 +163,6 @@ class R2RNavBatch:
         headings = [item['heading'] for item in self.batch]
         self.env.newEpisodes(scanIds, viewpointIds, headings)
         return self._get_obs()
-
-    def step(self, actions):
-        ''' Take action (same interface as makeActions) '''
-        self.env.makeActions(actions)
-        return self._get_obs()
-
-
-    ############### Nav Evaluation ###############
-    def _get_nearest(self, shortest_distances, goal_id, path):
-        near_id = path[0]
-        near_d = shortest_distances[near_id][goal_id]
-        for item in path:
-            d = shortest_distances[item][goal_id]
-            if d < near_d:
-                near_id = item
-                near_d = d
-        return near_id
 
     def _eval_item(self, scan, pred_path, gt_path, gt_objid):
         distances = self.shortest_distances[scan]

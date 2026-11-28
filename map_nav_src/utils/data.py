@@ -6,7 +6,6 @@ import lmdb
 import msgpack
 
 class ImageFeaturesDB:
-    """Read precomputed candidate patches from the NavGPT-2 feature database."""
 
     def __init__(self, path, feature_size):
         self.feature_size = feature_size
@@ -27,10 +26,8 @@ class ImageFeaturesDB:
 
 
 def load_nav_graphs(connectivity_dir, scans):
-    ''' Load connectivity graph for each scan '''
 
     def distance(pose1, pose2):
-        ''' Euclidean distance between two graph poses '''
         return ((pose1['pose'][3]-pose2['pose'][3])**2\
           + (pose1['pose'][7]-pose2['pose'][7])**2\
           + (pose1['pose'][11]-pose2['pose'][11])**2)**0.5

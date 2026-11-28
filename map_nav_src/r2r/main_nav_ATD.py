@@ -1,5 +1,3 @@
-"""Entry point for Stage 2 policy training in Matterport3D."""
-
 import json
 
 from .data_utils import annotation_path
@@ -52,7 +50,7 @@ def build_envs(args, paths, rank):
         items = construct_instrs(path, limit=50 if split == "val_train_seen" else None)
         partition = (rank, args.world_size) if split in args.splits else None
         envs[split] = R2RNavBatch(
-            features, items, navigation, batch_size=args.batch_size, angle_feat_size=args.angle_feat_size,
+            features, items, navigation, batch_size=args.batch_size,
             seed=args.seed + rank, name=split, sel_data_idxs=partition, obj2vps=obj2vps,
         )
     return envs

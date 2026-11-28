@@ -13,3 +13,4 @@ __pycache__/
 *.safetensors
 /checkpoints/stage1/*.tmp
 *.log
+/checkpoints/stage1/README.md

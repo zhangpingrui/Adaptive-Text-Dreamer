@@ -5,7 +5,7 @@ MAX_DIST = 30
 MAX_STEP = 10
 
 def calc_position_distance(a, b):
-    # a, b: (x, y, z)
+
     dx = b[0] - a[0]
     dy = b[1] - a[1]
     dz = b[2] - a[2]
@@ -13,30 +13,27 @@ def calc_position_distance(a, b):
     return dist
 
 def calculate_vp_rel_pos_fts(a, b, base_heading=0, base_elevation=0):
-    # a, b: (x, y, z)
+
     dx = b[0] - a[0]
     dy = b[1] - a[1]
     dz = b[2] - a[2]
     xy_dist = max(np.sqrt(dx**2 + dy**2), 1e-8)
     xyz_dist = max(np.sqrt(dx**2 + dy**2 + dz**2), 1e-8)
 
-    # the simulator's api is weired (x-y axis is transposed)
-    heading = np.arcsin(dx/xy_dist) # [-pi/2, pi/2]
+
+    heading = np.arcsin(dx/xy_dist)
     if b[1] < a[1]:
         heading = np.pi - heading
     heading -= base_heading
 
-    elevation = np.arcsin(dz/xyz_dist)  # [-pi/2, pi/2]
+    elevation = np.arcsin(dz/xyz_dist)
     elevation -= base_elevation
 
     return heading, elevation, xyz_dist
 
-def get_angle_fts(headings, elevations, angle_feat_size):
+def get_angle_fts(headings, elevations):
     ang_fts = [np.sin(headings), np.cos(headings), np.sin(elevations), np.cos(elevations)]
     ang_fts = np.vstack(ang_fts).transpose().astype(np.float32)
-    num_repeats = angle_feat_size // 4
-    if num_repeats > 1:
-        ang_fts = np.concatenate([ang_fts] * num_repeats, 1)
     return ang_fts
 
 
@@ -74,33 +71,25 @@ class FloydGraph(object):
         return (k in self._visited)
 
     def path(self, x, y):
-        """
-        :param x: start
-        :param y: end
-        :return: the path from x to y [v1, v2, ..., v_n, y]
-        """
         if x == y:
             return []
-        if self._point[x][y] == "":     # Direct edge
+        if self._point[x][y] == "":
             return [y]
         else:
             k = self._point[x][y]
-            # print(x, y, k)
-            # for x1 in (x, k, y):
-            #     for x2 in (x, k, y):
-            #         print(x1, x2, "%.4f" % self._dis[x1][x2])
+
+
             return self.path(x, k) + self.path(k, y)
 
 
 class GraphMap(object):
     def __init__(self, start_vp):
-        self.start_vp = start_vp    # start viewpoint
+        self.start_vp = start_vp
 
-        self.node_positions = {}             # viewpoint to position (x, y, z)
-        self.graph = FloydGraph()   # shortest path graph
-        self.node_embeds = {}       # {viewpoint: feature (sum feature, count)}
-        self.node_stop_scores = {}  # {viewpoint: prob}
-        self.node_nav_scores = {}   # {viewpoint: {t: prob}}
+        self.node_positions = {}
+        self.graph = FloydGraph()
+        self.node_embeds = {}
+        self.node_stop_scores = {}
         self.node_step_ids = {}
 
     def update_graph(self, ob):
@@ -116,7 +105,7 @@ class GraphMap(object):
             self.node_embeds[vp] = [embed, 1]
         else:
             if vp in self.node_embeds:
-                # self.node_embeds[vp][0] = self.node_embeds[vp][0] + embed
+
                 self.node_embeds[vp][0] += embed
                 self.node_embeds[vp][1] += 1
             else:
@@ -125,9 +114,9 @@ class GraphMap(object):
     def get_node_embed(self, vp):
         return self.node_embeds[vp][0] / self.node_embeds[vp][1]
 
-    def get_pos_fts(self, cur_vp, gmap_vpids, cur_heading, cur_elevation, angle_feat_size=4):
-        # dim=7 (sin(heading), cos(heading), sin(elevation), cos(elevation),
-        #  line_dist, shortest_dist, shortest_step)
+    def get_pos_fts(self, cur_vp, gmap_vpids, cur_heading, cur_elevation):
+
+
         rel_angles, rel_dists = [], []
         for vp in gmap_vpids:
             if vp is None:
@@ -145,25 +134,5 @@ class GraphMap(object):
                 )
         rel_angles = np.array(rel_angles).astype(np.float32)
         rel_dists = np.array(rel_dists).astype(np.float32)
-        rel_ang_fts = get_angle_fts(rel_angles[:, 0], rel_angles[:, 1], angle_feat_size)
-        return rel_angles, rel_dists, np.concatenate([rel_ang_fts, rel_dists], 1)
-
-    def save_to_json(self):
-        nodes = {}
-        for vp, pos in self.node_positions.items():
-            nodes[vp] = {
-                'location': pos,    # (x, y, z)
-                'visited': self.graph.visited(vp),
-            }
-            if nodes[vp]['visited']:
-                nodes[vp]['stop_prob'] = self.node_stop_scores[vp]['stop']
-                nodes[vp]['og_objid'] = self.node_stop_scores[vp]['og']
-            else:
-                nodes[vp]['nav_prob'] = self.node_nav_scores[vp]
-
-        edges = []
-        for k, v in self.graph._dis.items():
-            for kk in v.keys():
-                edges.append((k, kk))
-
-        return {'nodes': nodes, 'edges': edges}
+        rel_ang_fts = get_angle_fts(rel_angles[:, 0], rel_angles[:, 1])
+        return rel_angles, np.concatenate([rel_ang_fts, rel_dists], 1)

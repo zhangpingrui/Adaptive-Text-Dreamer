@@ -1,5 +1,3 @@
-''' Utils for evaluation '''
-
 import numpy as np
 
 
@@ -33,7 +31,7 @@ def cal_cls(shortest_distances, prediction, reference, threshold=3.0):
       ])
 
     coverage = np.mean([
-        np.exp(-np.min([  # pylint: disable=g-complex-comprehension
+        np.exp(-np.min([
             shortest_distances[u][v] for v in prediction
         ]) / threshold) for u in reference
     ])

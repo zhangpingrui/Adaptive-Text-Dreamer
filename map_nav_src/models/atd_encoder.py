@@ -1,32 +1,29 @@
-"""Frozen State Estimation and Imagination branches for ATD policy training."""
-
 from contextlib import nullcontext
 
 import torch
 from torch import nn
 from transformers import BertConfig, BertTokenizer, T5Config, T5EncoderModel, T5TokenizerFast
 
-from .lavis.models.blip2_models.Qformer import BertLMHeadModel
+from .lavis.models.blip2_models.Qformer import BertModel
 from .ops import gen_seq_masks, pad_tensors_wgrad
 
+NUM_QUERY_TOKENS = 32
 SPECIAL_TOKENS = ["[IMG]", "[/IMG]", "<image>", "[INST]", "[/INST]"]
 
 
 class VisionLayerNorm(nn.LayerNorm):
-    """Apply the InstructBLIP layer normalization in float32."""
 
     def forward(self, features):
         return super().forward(features.float()).to(features.dtype)
 
 
 class Blip2NavEncoder(nn.Module):
-    """InstructBLIP modules used with precomputed EVA-CLIP-g patch features."""
 
     def __init__(self, args, checkpoint_path):
         super().__init__()
         checkpoint = torch.load(str(checkpoint_path), map_location="cpu", weights_only=True, mmap=True)
         weights = dict(checkpoint.get("model", checkpoint))
-        # Accept the original Stage 1 format as well as the released weights.
+
         weights.pop("t5_model.decoder.embed_tokens.weight", None)
 
         self.tokenizer = BertTokenizer.from_pretrained(args.bert_model, truncation_side="left")
@@ -34,12 +31,9 @@ class Blip2NavEncoder(nn.Module):
         qformer_config = BertConfig.from_pretrained(args.bert_model)
         qformer_config.vocab_size = len(self.tokenizer)
         qformer_config.encoder_width = args.image_feat_size
-        qformer_config.add_cross_attention = True
-        qformer_config.cross_attention_freq = 2
-        qformer_config.query_length = 32
-        self.Qformer = BertLMHeadModel(qformer_config)
-        self.Qformer.cls = None
-        self.query_tokens = nn.Parameter(torch.empty(1, 32, qformer_config.hidden_size))
+        self.Qformer = nn.Module()
+        self.Qformer.bert = BertModel(qformer_config)
+        self.query_tokens = nn.Parameter(torch.empty(1, NUM_QUERY_TOKENS, qformer_config.hidden_size))
         self.ln_vision = VisionLayerNorm(args.image_feat_size)
 
         self.t5_tokenizer = T5TokenizerFast.from_pretrained(args.t5_model, truncation_side="left")
@@ -67,45 +61,27 @@ class Blip2NavEncoder(nn.Module):
 
 
 class ATDThoughtEncoder(nn.Module):
-    """Encode candidate observations and the instruction into navigation latents."""
 
     def __init__(self, args, checkpoint_path):
         super().__init__()
-        self.qformer_pos_emb = args.qformer_pos_emb
-        self.vp_pos_embeddings = nn.Sequential(
-            nn.Linear(args.angle_feat_size * 2 + 6, 768),
-            nn.LayerNorm(768, eps=1e-12),
-        )
-        # Match BERT initialization for the optional viewpoint projection.
-        nn.init.normal_(self.vp_pos_embeddings[0].weight, std=0.02)
-        nn.init.zeros_(self.vp_pos_embeddings[0].bias)
         self.Blip2InstructNav = Blip2NavEncoder(args, checkpoint_path)
 
-    def forward(self, images, loc_feats, qformer_text_inputs, text_inputs):
+    def forward(self, images, qformer_text_inputs, text_inputs):
         model = self.Blip2InstructNav
         fp16 = torch.cuda.amp.autocast(dtype=torch.float16) if images.is_cuda else nullcontext()
         with fp16:
             image_embeds = model.ln_vision(images)
 
         query_tokens = model.query_tokens.expand(images.shape[0], -1, -1)
-        if self.qformer_pos_emb:
-            query_tokens = query_tokens + self.vp_pos_embeddings(loc_feats).unsqueeze(1)
 
         qformer_inputs = model.tokenizer(
             qformer_text_inputs, padding=True, truncation=True,
-            max_length=model.Qformer.config.max_position_embeddings, return_tensors="pt",
+            max_length=model.Qformer.bert.config.max_position_embeddings, return_tensors="pt",
         ).to(images.device)
-        query_mask = torch.ones(query_tokens.shape[:2], dtype=torch.long, device=images.device)
-        image_mask = torch.ones(image_embeds.shape[:2], dtype=torch.long, device=images.device)
         query_output = model.Qformer.bert(
-            qformer_inputs.input_ids,
-            attention_mask=torch.cat((query_mask, qformer_inputs.attention_mask), dim=1),
-            query_embeds=query_tokens,
-            encoder_hidden_states=image_embeds,
-            encoder_attention_mask=image_mask,
-            return_dict=True,
+            qformer_inputs.input_ids, qformer_inputs.attention_mask, query_tokens, image_embeds,
         )
-        image_tokens = model.t5_proj(query_output.last_hidden_state[:, :query_tokens.size(1)])
+        image_tokens = model.t5_proj(query_output[:, :query_tokens.size(1)])
 
         bf16 = torch.cuda.amp.autocast(dtype=torch.bfloat16) if images.is_cuda else nullcontext()
         with bf16:

@@ -66,7 +66,7 @@ datasets/
 
 ## Stage 1 checkpoints
 
-Place the matching pair from the [ATD release assets](https://github.com/zhangpingrui/Adaptive-Text-Dreamer/releases) in `checkpoints/stage1/`. Verify a downloaded pair against the hashes in [SHA256SUMS](checkpoints/stage1/SHA256SUMS).
+The Stage 1 weights are prepared for a Hugging Face Model repository. Place the matching pair in `checkpoints/stage1/` and verify it against [SHA256SUMS](checkpoints/stage1/SHA256SUMS).
 
 | Backbone | State estimation | Imagination |
 | --- | --- | --- |
@@ -91,7 +91,7 @@ CUDA_VISIBLE_DEVICES=0,1 GPUS=2 bash scripts/run_stage2.sh \
   --output_dir outputs/r2r-xl-prevalent
 ```
 
-Select `--model_type flant5xxl` to train with the XXL pair. The default for XXL is one state-guided cross-attention layer. Use `--num_ground_layers` to set the depth explicitly. `--iters`, `--log_every`, `--batch_size`, and `--lr` control the training schedule. Run `bash scripts/run_stage2.sh --help` for options.
+Select `--model_type flant5xxl` to train with the XXL pair and its one state-guided cross-attention layer. `--iters`, `--log_every`, `--batch_size`, and `--lr` control the training schedule. Run `bash scripts/run_stage2.sh --help` for options.
 
 The output directory contains TensorBoard logs and policy checkpoints under `ckpts/`. `best_val_unseen` tracks the best validation SPL and `latest_dict` stores the most recent snapshot. To continue a run, add `--resume_file outputs/r2r-xl/ckpts/latest_dict --resume_optimizer` and set `--iters` to the desired total step count.
 
@@ -105,7 +105,7 @@ CUDA_VISIBLE_DEVICES=0 bash scripts/run_stage2.sh --test \
   --output_dir outputs/r2r-xl-eval
 ```
 
-Use the same backbone and architecture flags as training. The runner writes metrics to `metrics.json` and trajectories to `preds/`. Add `--submit` to export R2R test trajectories, or use `--splits val_unseen` for one validation split.
+Use the same backbone as training. The runner writes metrics to `metrics.json` and trajectories to `preds/`. Add `--submit` to export R2R test trajectories, or use `--splits val_unseen` for one validation split.
 
 For zero-shot navigation evaluation, add `--dataset r4r --splits val_unseen` or `--dataset reverie --splits val_unseen` to the evaluation command and evaluate the R2R-trained policy. Place the corresponding `R4R_val_unseen_enc.json` or `REVERIE_val_unseen_enc.json` in `datasets/R4R/annotations/` or `datasets/REVERIE/annotations/`. REVERIE also uses `BBoxes.json` to determine which viewpoints observe the target object. Both benchmarks reuse the R2R connectivity and patch-feature directories. [DUET benchmark preparation](https://github.com/cshizhe/VLN-DUET#preparation)
 
@@ -113,7 +113,7 @@ For zero-shot navigation evaluation, add `--dataset r4r --splits val_unseen` or 
 
 ATD builds on NavGPT-2, DUET, and InstructBLIP. We thank the authors of these projects and Matterport3D for making their work available. [NavGPT-2](https://github.com/GengzeZhou/NavGPT-2) · [DUET](https://github.com/cshizhe/VLN-DUET) · [LAVIS](https://github.com/salesforce/LAVIS) · [Matterport3D Simulator](https://github.com/peteanderson80/Matterport3DSimulator)
 
-The code includes modules adapted from LAVIS and DETR. Their license notices are in [LAVIS LICENSE.txt](map_nav_src/models/lavis/LICENSE.txt) and [LICENSE-APACHE](LICENSE-APACHE). The NavGPT-2 MIT notice is preserved in [LICENSE](LICENSE).
+The Q-Former is adapted from LAVIS and Hugging Face Transformers. Their license notices are in [LAVIS LICENSE.txt](map_nav_src/models/lavis/LICENSE.txt) and [LICENSE-APACHE](LICENSE-APACHE). The NavGPT-2 MIT notice is preserved in [LICENSE](LICENSE).
 
 ## Citation
 

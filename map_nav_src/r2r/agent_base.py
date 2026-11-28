@@ -36,18 +36,13 @@ class ATDSeq2SeqAgent:
         for _ in range(0, self.env.size(), self.env.batch_size):
             trajectories, _ = self.rollout(self.NavATDGPT)
             for traj in trajectories:
-                result = {"instr_id": traj["instr_id"], "trajectory": traj["path"]}
-                if self.args.detailed_output:
-                    result["details"] = traj["details"]
-                results[traj["instr_id"]] = result
+                results[traj["instr_id"]] = {"instr_id": traj["instr_id"], "trajectory": traj["path"]}
         return list(results.values())
 
     def _dagger_loss(self, model):
-        # One DDP forward covers both rollouts and all navigation steps.
-        loss = 0
-        if self.args.ml_weight:
-            self.feedback = "teacher"
-            _, loss = self.rollout(model, train_ml=self.args.ml_weight)
+
+        self.feedback = "teacher"
+        _, loss = self.rollout(model, train_ml=0.2)
         self.feedback = "sample"
         _, sampled_loss = self.rollout(model, train_ml=1.0)
         return loss + sampled_loss
@@ -56,7 +51,7 @@ class ATDSeq2SeqAgent:
         self.env = env
         self.NavATDGPT.train()
         self.optimizer.zero_grad(set_to_none=True)
-        loss = self.model("train", self._dagger_loss)
+        loss = self.model(self._dagger_loss)
         loss.backward()
         nn.utils.clip_grad_norm_(self.NavATDGPT.parameters(), 40.0)
         self.optimizer.step()
@@ -89,8 +84,12 @@ class ATDSeq2SeqAgent:
             name for name, param in self.NavATDGPT.named_parameters()
             if param.requires_grad
         }
+        legacy_unused = {"img_embeddings.nav_type_embedding.weight"}
+        for branch in ("state_llm", "imagine_llm"):
+            legacy_unused.update(f"{branch}.vp_pos_embeddings.{layer}.{param}"
+                                 for layer in (0, 1) for param in ("weight", "bias"))
         missing = required.difference(weights)
-        unexpected = weights.keys() - self.NavATDGPT.state_dict().keys()
+        unexpected = weights.keys() - self.NavATDGPT.state_dict().keys() - legacy_unused
         if missing or unexpected:
             raise ValueError(
                 f"Policy weights in {path} do not match this configuration. "
@@ -98,6 +97,8 @@ class ATDSeq2SeqAgent:
             )
         self.NavATDGPT.load_state_dict(weights, strict=False)
         if restore_optimizer:
+            if legacy_unused.intersection(weights):
+                raise ValueError("Resume this checkpoint without --resume_optimizer to initialize a new optimizer.")
             self.optimizer.load_state_dict(checkpoint["optimizer"])
             self.best_spl = checkpoint.get("best_spl", float("-inf"))
         if "iteration" in checkpoint:

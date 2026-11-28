@@ -14,7 +14,6 @@ def annotation_path(anno_dir, dataset, split):
 
 
 def construct_instrs(path, limit=None):
-    """Read trajectory annotations without retaining unused token encodings."""
     instructions = []
     with path.open("rb") as file:
         for index, item in enumerate(ijson.items(file, "item", use_float=True)):
