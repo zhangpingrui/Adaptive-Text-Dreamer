@@ -66,14 +66,25 @@ datasets/
 
 ## Stage 1 checkpoints
 
-The Stage 1 weights are prepared for a Hugging Face Model repository. Place the matching pair in `checkpoints/stage1/` and verify it against [SHA256SUMS](checkpoints/stage1/SHA256SUMS).
+Download the State Estimation and Imagination checkpoints for your backbone into `checkpoints/stage1/`. [ATD-Stage1 on Hugging Face](https://huggingface.co/pingruizhang1/ATD-Stage1)
 
-| Backbone | State estimation | Imagination |
-| --- | --- | --- |
-| Flan-T5 XL | `flant5xl-state.pth` | `flant5xl-imagination.pth` |
-| Flan-T5 XXL | `flant5xxl-state.pth` | `flant5xxl-imagination.pth` |
+For Flan-T5 XL, the default backbone, run the following command from the repository root.
 
-Each file contains the weights used to initialize one Stage 2 branch. The runner resolves the base Flan-T5 model and BERT tokenizer from Hugging Face. Use `--t5_model /path/to/flan-t5-xl` and `--bert_model /path/to/bert-base-uncased` for local copies. `--stage1_dir` changes the checkpoint directory.
+```bash
+huggingface-cli download pingruizhang1/ATD-Stage1 \
+  flant5xl-state.pth flant5xl-imagination.pth \
+  --local-dir checkpoints/stage1
+```
+
+For Flan-T5 XXL, download this pair and pass `--model_type flant5xxl` to the training or evaluation script.
+
+```bash
+huggingface-cli download pingruizhang1/ATD-Stage1 \
+  flant5xxl-state.pth flant5xxl-imagination.pth \
+  --local-dir checkpoints/stage1
+```
+
+Verify the files against [SHA256SUMS](checkpoints/stage1/SHA256SUMS). The runner loads the base Flan-T5 model and BERT tokenizer from Hugging Face. Use `--t5_model` and `--bert_model` to point to local copies, and `--stage1_dir` to use a different checkpoint directory.
 
 ## Stage 2 policy training
 
