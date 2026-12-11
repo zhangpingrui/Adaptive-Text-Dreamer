@@ -137,3 +137,9 @@ The Q-Former is adapted from LAVIS and Hugging Face Transformers. Their license 
   year      = {2026}
 }
 ```
+
+## Contact
+`
+zprzpr121@gmail.com
+`
+
